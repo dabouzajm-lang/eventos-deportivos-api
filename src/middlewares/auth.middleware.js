@@ -2,9 +2,16 @@ import passport from '../config/passport.config.js';
 
 export const authenticate = (strategy) => {
   return (req, res, next) => {
+    const isRegisterStrategy = strategy === 'register';
+
     passport.authenticate(
       strategy,
-      { session: false },
+      {
+        session: false,
+        badRequestMessage: isRegisterStrategy
+          ? 'Faltan campos obligatorios'
+          : 'Credenciales inválidas',
+      },
       (error, user, info) => {
         if (error) {
           console.error(
@@ -20,15 +27,18 @@ export const authenticate = (strategy) => {
         }
 
         if (!user) {
-          const isCurrentStrategy = strategy === 'current';
+          if (isRegisterStrategy) {
+            return res.status(info?.statusCode ?? 400).json({
+              status: 'error',
+              message: info?.message ?? 'Faltan campos obligatorios',
+            });
+          }
 
-          return res.status(
-            isCurrentStrategy ? 401 : (info?.statusCode ?? 401)
-          ).json({
+          return res.status(401).json({
             status: 'error',
-            message: isCurrentStrategy
+            message: strategy === 'current'
               ? 'No autenticado'
-              : (info?.message ?? 'Credenciales inválidas'),
+              : 'Credenciales inválidas',
           });
         }
 

@@ -1,5 +1,5 @@
 import passport from 'passport';
-import passportCustom from 'passport-custom';
+import passportLocal from 'passport-local';
 import passportJwt from 'passport-jwt';
 import { env } from './env.config.js';
 import {
@@ -8,7 +8,7 @@ import {
 } from '../services/sessions.service.js';
 import AppError from '../utils/AppError.js';
 
-const CustomStrategy = passportCustom.Strategy;
+const LocalStrategy = passportLocal.Strategy;
 const JwtStrategy = passportJwt.Strategy;
 
 const cookieExtractor = (req) => {
@@ -20,44 +20,61 @@ const cookieExtractor = (req) => {
 const configureRegisterStrategy = () => {
   passport.use(
     'register',
-    new CustomStrategy(async (req, done) => {
-      try {
-        const user = await registerUser(req.body);
-
-        return done(null, user);
-      } catch (error) {
-        if (error instanceof AppError) {
-          return done(null, false, {
-            statusCode: error.statusCode,
-            message: error.message,
+    new LocalStrategy(
+      {
+        usernameField: 'email',
+        passwordField: 'password',
+        passReqToCallback: true,
+      },
+      async (req, email, password, done) => {
+        try {
+          const user = await registerUser({
+            ...req.body,
+            email,
+            password,
           });
-        }
 
-        return done(error);
+          return done(null, user);
+        } catch (error) {
+          if (error instanceof AppError) {
+            return done(null, false, {
+              statusCode: error.statusCode,
+              message: error.message,
+            });
+          }
+
+          return done(error);
+        }
       }
-    })
+    )
   );
 };
 
 const configureLoginStrategy = () => {
   passport.use(
     'login',
-    new CustomStrategy(async (req, done) => {
-      try {
-        const user = await loginUser(req.body);
+    new LocalStrategy(
+      {
+        usernameField: 'email',
+        passwordField: 'password',
+      },
+      async (email, password, done) => {
+        try {
+          const user = await loginUser({ email, password });
 
-        return done(null, user);
-      } catch (error) {
-        if (error instanceof AppError) {
-          return done(null, false, {
-            statusCode: error.statusCode,
-            message: error.message,
-          });
+          return done(null, user);
+        } catch (error) {
+          if (error instanceof AppError) {
+            return done(null, false, {
+              statusCode: error.statusCode,
+              message: error.message,
+            });
+          }
+
+          return done(error);
         }
-
-        return done(error);
       }
-    })
+    )
   );
 };
 

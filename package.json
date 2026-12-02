@@ -24,7 +24,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.11.4",
     "passport": "^0.7.0",
-    "passport-custom": "^1.2.1",
-    "passport-jwt": "^4.0.1"
+    "passport-jwt": "^4.0.1",
+    "passport-local": "^1.0.0"
   }
 }
