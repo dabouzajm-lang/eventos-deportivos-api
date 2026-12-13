@@ -1,10 +1,22 @@
 import Event from '../models/Event.js';
 
-export const findPublishedEvents = async () => {
-  return Event.find({ status: 'published' })
-    .sort({ date: 1 })
+export const findEvents = async ({
+  filter,
+  sort,
+  skip,
+  limit,
+}) => {
+  return Event.find(filter)
+    .sort(sort)
+    .skip(skip)
+    .limit(limit)
     .exec();
 };
+
+export const countEvents = async (filter) => {
+  return Event.countDocuments(filter).exec();
+};
+
 
 export const findEventById = async (id) => {
   return Event.findById(id).exec();
@@ -19,7 +31,7 @@ export const updateEventById = async (id, changes) => {
     id,
     { $set: changes },
     {
-      new: true,
+      returnDocument: 'after',
       runValidators: true,
     }
   ).exec();

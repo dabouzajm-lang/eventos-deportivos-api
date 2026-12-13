@@ -4,10 +4,11 @@
   "description": "API REST para una plataforma de eventos deportivos e inscripciones",
   "main": "src/server.js",
   "type": "module",
-  "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
-  },
+"scripts": {
+  "start": "node src/server.js",
+  "dev": "node --watch src/server.js",
+  "test": "node --test --test-concurrency=1 tests/events.test.js"
+},
   "keywords": [
     "api",
     "express",
@@ -26,5 +27,9 @@
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "passport-local": "^1.0.0"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.0.0",
+    "supertest": "^7.3.2"
   }
 }

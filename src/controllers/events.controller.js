@@ -1,8 +1,9 @@
 import {
-  listPublishedEvents,
+  listEvents,
+  getEventDetail,
   createEventForUser,
   modifyEventForUser,
-  cancelEventForUser,
+  changeEventStatusForUser,
 } from '../services/events.service.js';
 import AppError from '../utils/AppError.js';
 
@@ -28,11 +29,24 @@ const handleError = (res, error) => {
 
 export const getEvents = async (req, res) => {
   try {
-    const events = await listPublishedEvents();
+    const result = await listEvents(req.query);
 
     return res.status(200).json({
       status: 'success',
-      payload: events,
+      ...result,
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+export const getEvent = async (req, res) => {
+  try {
+    const event = await getEventDetail(req.params.id);
+
+    return res.status(200).json({
+      status: 'success',
+      payload: event,
     });
   } catch (error) {
     return handleError(res, error);
@@ -69,10 +83,11 @@ export const updateEvent = async (req, res) => {
   }
 };
 
-export const cancelEvent = async (req, res) => {
+export const changeEventStatus = async (req, res) => {
   try {
-    const event = await cancelEventForUser(
+    const event = await changeEventStatusForUser(
       req.params.id,
+      req.body,
       req.user
     );
 

@@ -10,9 +10,16 @@ const eventSchema = new mongoose.Schema(
     },
     description: {
       type: String,
+      required: true,
       trim: true,
-      default: '',
       maxlength: 2000,
+    },
+    category: {
+      type: String,
+      required: true,
+      trim: true,
+      lowercase: true,
+      maxlength: 80,
     },
     date: {
       type: Date,
@@ -29,8 +36,17 @@ const eventSchema = new mongoose.Schema(
       required: true,
       min: 1,
       validate: {
-        validator: Number.isInteger,
-        message: 'El cupo debe ser un número entero',
+        validator: Number.isSafeInteger,
+        message: 'El cupo debe ser un número entero seguro mayor que cero',
+      },
+    },
+    price: {
+      type: Number,
+      required: true,
+      min: 0,
+      validate: {
+        validator: Number.isFinite,
+        message: 'El precio debe ser un número finito',
       },
     },
     organizer: {
@@ -42,8 +58,8 @@ const eventSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['published', 'cancelled'],
-      default: 'published',
+      enum: ['draft', 'published', 'cancelled', 'finished'],
+      default: 'draft',
       required: true,
     },
   },
@@ -51,6 +67,8 @@ const eventSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+eventSchema.index({ status: 1, date: 1 });
 
 const Event = mongoose.model('Event', eventSchema);
 

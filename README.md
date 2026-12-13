@@ -4,7 +4,7 @@ API REST para una plataforma de eventos deportivos e inscripciones, desarrollada
 
 La temática contempla torneos, encuentros y clínicas deportivas.
 
-La preentrega 5 incorpora autorización por roles, persistencia de eventos y control de propiedad. También migra las estrategias de registro y login a passport-local.
+La preentrega 6 completa la gestión de eventos con validaciones de negocio, estados, permisos por rol y propiedad, filtros, paginación, ordenamiento y pruebas automatizadas.
 
 ## Tecnologías
 
@@ -12,10 +12,8 @@ La preentrega 5 incorpora autorización por roles, persistencia de eventos y con
 - Express y módulos ESM.
 - MongoDB y Mongoose.
 - Passport, passport-local y passport-jwt.
-- bcrypt.
-- jsonwebtoken.
-- cookie-parser.
-- dotenv.
+- bcrypt, jsonwebtoken, cookie-parser y dotenv.
+- Pruebas con node:test, Supertest y mongodb-memory-server.
 
 ## Instalación
 
@@ -27,7 +25,7 @@ npm ci
 
 ## Configuración
 
-Crear un archivo `.env` a partir de `.env.example`.
+Crear `.env` tomando como referencia `.env.example`.
 
 PowerShell:
 
@@ -53,13 +51,13 @@ JWT_EXPIRES_IN=1h
 
 | Variable | Descripción |
 | --- | --- |
-| `PORT` | Puerto HTTP. Por defecto, 8080. Debe ser un entero entre 1 y 65535. |
-| `NODE_ENV` | Entorno. En producción activa el atributo Secure de la cookie y requiere HTTPS. |
-| `MONGO_URL` | Cadena de conexión a MongoDB. Obligatoria. |
+| `PORT` | Puerto HTTP. Por defecto, 8080. Entero entre 1 y 65535. |
+| `NODE_ENV` | En producción activa Secure en la cookie y requiere HTTPS. |
+| `MONGO_URL` | Cadena de conexión a MongoDB. Obligatoria para ejecutar el servidor. |
 | `JWT_SECRET` | Secreto privado y aleatorio de al menos 32 bytes. Reemplazar el valor de ejemplo. |
 | `JWT_EXPIRES_IN` | Duración del JWT, por ejemplo `1h` o `30m`. Por defecto, `1h`. |
 
-Generación de un secreto aleatorio:
+Generar un secreto aleatorio:
 
 ```bash
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
@@ -67,9 +65,9 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 Guardar el resultado únicamente en `.env`.
 
-La aplicación valida la presencia y longitud mínima de JWT_SECRET al iniciar. La longitud mínima debe acompañarse de un valor aleatorio.
+La aplicación valida la presencia y longitud mínima de JWT_SECRET al iniciar. El secreto debe ser aleatorio y privado.
 
-`.gitignore` excluye `.env`, `node_modules` y logs.
+`.gitignore` excluye `.env`, node_modules y logs.
 
 ### MongoDB
 
@@ -77,9 +75,9 @@ Para Atlas, configurar la cadena del clúster, un usuario de base de datos y el 
 
 La URL local requiere MongoDB ejecutándose en el puerto 27017.
 
-La aplicación selecciona la base `eventos_deportivos` mediante `dbName` en `src/config/database.config.js`.
+El servidor selecciona la base `eventos_deportivos` mediante dbName en `src/config/database.config.js`. Utiliza las colecciones users y events.
 
-Las colecciones utilizadas son `users` y `events`.
+Los eventos creados en entregas anteriores pueden no contener category, price o una descripción válida. El cambio de esquema no migra automáticamente esos documentos. Para probar esta entrega, crear eventos nuevos con todos los campos requeridos.
 
 ## Ejecución
 
@@ -95,7 +93,7 @@ Sin reinicio automático:
 npm start
 ```
 
-La conexión con MongoDB se establece antes de levantar el servidor HTTP.
+La aplicación conecta con MongoDB antes de levantar el servidor HTTP.
 
 URL predeterminada:
 
@@ -108,145 +106,43 @@ http://localhost:8080
 | Ubicación | Responsabilidad |
 | --- | --- |
 | `src/app.js` | Configuración de Express, cookies, Passport y routers. |
-| `src/server.js` | Conexión a MongoDB y arranque del servidor. |
+| `src/server.js` | Conexión a MongoDB y arranque HTTP. |
 | `src/config/` | Entorno, base de datos y estrategias de Passport. |
 | `src/routes/` | Endpoints y aplicación de middlewares. |
-| `src/controllers/` | Respuestas HTTP, generación de JWT y cookie de login. |
-| `src/services/` | Validaciones, operaciones y control de propiedad de eventos. |
+| `src/controllers/` | Request/response, generación del JWT y cookie de login. |
+| `src/services/` | Validaciones de negocio, filtros, estados y propiedad. |
 | `src/repositories/` | Operaciones de acceso a usuarios y eventos. |
-| `src/dao/` | Consultas con Mongoose. |
+| `src/dao/` | Consultas a MongoDB mediante Mongoose. |
 | `src/models/` | Modelos User y Event. |
 | `src/middlewares/` | Autenticación y autorización reutilizables. |
-| `src/utils/` | Helpers de bcrypt, JWT y errores de aplicación. |
+| `src/utils/` | Helpers de bcrypt, JWT y errores. |
+| `tests/` | Pruebas automatizadas de autorización e integración. |
 
-Las operaciones de eventos y usuarios recorren controller → service → repository → DAO → modelo.
+Las operaciones recorren controller → service → repository → DAO → modelo.
 
-En registro y login, Passport ejecuta el servicio correspondiente antes de entregar el usuario al controlador.
+Los filtros y reglas de negocio se validan en services. MongoDB aplica filtros, ordenamiento, skip y limit. El conteo utiliza el mismo filtro que la consulta paginada.
 
-## Autenticación con Passport
+## Autenticación
 
 Las estrategias se centralizan en `src/config/passport.config.js`.
 
 | Estrategia | Implementación | Responsabilidad |
 | --- | --- | --- |
-| `register` | LocalStrategy de passport-local | Ejecuta el registro con validación, normalización, hash y control de duplicados. |
-| `login` | LocalStrategy de passport-local | Valida email y contraseña mediante bcrypt. |
-| `current` | passport-jwt | Extrae y verifica el JWT de la cookie currentUser. |
+| register | passport-local | Registro con validaciones, normalización, bcrypt y unicidad. |
+| login | passport-local | Validación de credenciales. |
+| current | passport-jwt | Verificación del JWT extraído de currentUser. |
 
-Registro y login usan `email` como `usernameField`.
+Registro y login usan email como usernameField. Registro utiliza passReqToCallback para acceder al nombre y apellido.
 
-La estrategia de registro utiliza `passReqToCallback` para acceder también al nombre y apellido.
+Las estrategias delegan en servicios. El controlador de login genera el JWT y establece la cookie.
 
-Las estrategias delegan en servicios para conservar la separación de responsabilidades.
+Las autenticaciones usan session: false y asignan el usuario a req.user.
 
-La autenticación usa `session: false`. El usuario autenticado se asigna a `req.user`.
+La configuración permite incorporar proveedores externos como Google o GitHub sin modificar app.js. Esos proveedores todavía no están implementados.
 
-El controlador de login genera el JWT. Las estrategias no generan tokens.
+### JWT y cookie
 
-La configuración permite agregar estrategias para Google o GitHub sin modificar app.js. Esos proveedores todavía no están implementados.
-
-## Modelos
-
-### User
-
-| Campo | Características |
-| --- | --- |
-| `first_name` | Texto obligatorio. |
-| `last_name` | Texto obligatorio. |
-| `email` | Obligatorio, normalizado e indexado como único. |
-| `password` | Hash bcrypt, excluido por defecto de las consultas. |
-| `role` | Enum `user`, `organizer`, `admin`. Default `user`. |
-
-El registro público siempre asigna `user`, aunque el body incluya otro rol.
-
-El email se normaliza con trim y lowercase.
-
-La contraseña requiere al menos ocho caracteres sin contar espacios exteriores y un máximo de 72 bytes en UTF-8.
-
-El control de duplicados incluye consulta previa y tratamiento del error de índice único de MongoDB.
-
-### Event
-
-| Campo | Características |
-| --- | --- |
-| `title` | Obligatorio, hasta 150 caracteres. |
-| `description` | Opcional, hasta 2000 caracteres. |
-| `date` | Fecha obligatoria. |
-| `location` | Obligatorio, hasta 200 caracteres. |
-| `capacity` | Entero obligatorio mayor que cero. |
-| `organizer` | Referencia a User, obligatoria e inmutable. |
-| `status` | `published` o `cancelled`. Default `published`. |
-
-Los eventos incluyen timestamps.
-
-El propietario se obtiene del usuario autenticado. El body no puede asignarlo ni modificarlo.
-
-La creación establece el estado `published`. La cancelación cambia el estado a `cancelled` y conserva el documento.
-
-## Roles y matriz de permisos
-
-| Acción | user | organizer | admin |
-| --- | --- | --- | --- |
-| Consultar eventos publicados | Sí | Sí | Sí |
-| Crear eventos | No | Sí | Sí |
-| Modificar o cancelar eventos propios | No | Sí | Sí |
-| Modificar o cancelar eventos ajenos | No | No | Sí |
-| Consultar todos los usuarios | No | No | Sí |
-| Consultar su sesión actual | Sí | Sí | Sí |
-
-La consulta de eventos publicados también es pública y no requiere iniciar sesión.
-
-### Autenticación y autorización
-
-`src/middlewares/auth.middleware.js` ejecuta Passport, verifica la sesión y asigna `req.user`.
-
-`src/middlewares/authorize.middleware.js` recibe los roles permitidos y los compara con `req.user.role`.
-
-En las rutas privadas se ejecuta primero autenticación y después autorización.
-
-Ejemplo:
-
-```js
-authenticate('current'),
-authorize('organizer', 'admin')
-```
-
-El middleware controla el acceso por rol. Para modificar o cancelar eventos, el servicio agrega la validación de propiedad consultando el evento persistido.
-
-### Diferencia entre 401 y 403
-
-**401 Unauthorized** indica que falta una sesión válida, por ejemplo porque no hay cookie o el JWT es inválido o venció.
-
-```json
-{
-  "status": "error",
-  "message": "No autenticado"
-}
-```
-
-**403 Forbidden** indica que el usuario está autenticado, pero su rol no permite la acción.
-
-```json
-{
-  "status": "error",
-  "message": "No tenés permisos para realizar esta acción"
-}
-```
-
-Un organizador que intenta modificar o cancelar un evento ajeno recibe 403:
-
-```json
-{
-  "status": "error",
-  "message": "No tenés permisos para modificar este evento"
-}
-```
-
-Estos casos no se responden como errores internos 500.
-
-## JWT y cookie
-
-El JWT incluye `id`, `email` y `role`, además de las marcas temporales de emisión y vencimiento.
+El JWT contiene id, email y role, además de las marcas temporales de emisión y vencimiento.
 
 La cookie currentUser utiliza:
 
@@ -254,31 +150,149 @@ La cookie currentUser utiliza:
 - SameSite=Lax.
 - Path=/.
 - Secure únicamente en producción.
-- maxAge calculado según el vencimiento del JWT.
+- maxAge calculado a partir del vencimiento del JWT.
 
-La contraseña no se incluye en respuestas ni tokens.
+Las contraseñas no se incluyen en respuestas ni tokens.
 
-El rol utilizado es el incluido en el JWT al iniciar sesión. Después de cambiar un rol en MongoDB, se debe repetir el login para obtener un token actualizado. Los tokens anteriores conservan su rol hasta vencer.
+El rol utilizado es el incluido en el JWT al iniciar sesión. Después de cambiar un rol en MongoDB, repetir el login. Los tokens anteriores conservan su rol hasta vencer.
 
-Logout elimina la cookie del cliente. No se implementa una lista de revocación de tokens.
+Logout elimina la cookie del cliente. No existe una lista de revocación de tokens.
+
+## Modelos
+
+### User
+
+| Campo | Características |
+| --- | --- |
+| first_name | Texto obligatorio. |
+| last_name | Texto obligatorio. |
+| email | Obligatorio, normalizado e indexado como único. |
+| password | Hash bcrypt, excluido por defecto de las consultas. |
+| role | user, organizer o admin. Default user. |
+
+El registro público siempre asigna user, aunque el body incluya otro rol.
+
+El email se normaliza con trim y lowercase. La contraseña requiere al menos ocho caracteres sin contar espacios exteriores y un máximo de 72 bytes en UTF-8.
+
+La unicidad se controla mediante consulta previa e índice único.
+
+### Event
+
+| Campo | Características |
+| --- | --- |
+| title | Texto obligatorio, hasta 150 caracteres. |
+| description | Texto obligatorio, hasta 2000 caracteres. |
+| category | Texto obligatorio, hasta 80 caracteres, normalizado a minúsculas. |
+| date | Fecha obligatoria. Debe ser futura al crear o actualizar datos. |
+| location | Texto obligatorio, hasta 200 caracteres. |
+| capacity | Entero seguro obligatorio mayor que cero. |
+| price | Número finito obligatorio mayor o igual que cero. |
+| organizer | ObjectId obligatorio que referencia a User. Inmutable. |
+| status | draft, published, cancelled o finished. Default draft. |
+
+Incluye timestamps e índice compuesto por status y date.
+
+## Roles y permisos
+
+| Acción | user | organizer | admin |
+| --- | --- | --- | --- |
+| Listar y consultar eventos | Sí | Sí | Sí |
+| Crear eventos | No | Sí | Sí |
+| Actualizar datos de eventos propios | No | Sí | Sí |
+| Cambiar estado de eventos propios | No | Sí | Sí |
+| Actualizar eventos ajenos o cambiar su estado | No | No | Sí |
+| Consultar todos los usuarios | No | No | Sí |
+| Consultar su sesión | Sí | Sí | Sí |
+
+Las consultas de eventos son públicas, incluso sin sesión.
+
+Las reglas de estado también se aplican a admin. Ningún rol puede modificar eventos cancelled o finished.
+
+### Middlewares
+
+Primero se ejecuta authenticate('current') y después authorize(...allowedRoles).
+
+El middleware controla el rol. El servicio consulta el evento y valida su propiedad antes de permitir modificaciones o cambios de estado.
+
+### Errores
+
+| Código | Significado |
+| --- | --- |
+| 400 | Datos, filtros, ID o transición de estado inválidos. |
+| 401 | Falta una sesión válida. |
+| 403 | Usuario autenticado sin permiso por rol o propiedad. |
+| 404 | Evento inexistente. |
+| 409 | Email duplicado en el registro. |
+| 500 | Error interno inesperado. |
+
+Sin sesión:
+
+```json
+{"status":"error","message":"No autenticado"}
+```
+
+Rol insuficiente:
+
+```json
+{"status":"error","message":"No tenés permisos para realizar esta acción"}
+```
+
+Evento ajeno para organizer:
+
+```json
+{"status":"error","message":"No tenés permisos para modificar este evento"}
+```
+
+## Reglas de negocio de eventos
+
+- La creación requiere todos los campos editables.
+- Los eventos nuevos se crean en draft.
+- organizer se asigna desde req.user.id.
+- Enviar organizer o status en el body de creación o actualización devuelve 400.
+- PUT requiere title, description, category, date, location, capacity y price.
+- Crear o actualizar datos requiere fecha futura.
+- capacity debe ser un entero seguro mayor que cero.
+- price debe ser finito y mayor o igual que cero.
+- Solo el organizer propietario o admin pueden modificar datos o estados.
+- cancelled y finished son estados terminales.
+- Cancelar cambia status a cancelled y conserva el documento.
+- No existe eliminación física mediante la API.
+
+### Transiciones permitidas
+
+| Estado actual | Estados siguientes |
+| --- | --- |
+| draft | published, cancelled |
+| published | cancelled, finished |
+| cancelled | Ninguno |
+| finished | Ninguno |
+
+Publicar requiere que la fecha siga siendo futura.
+
+Finalizar requiere que la fecha haya llegado. La fecha representa el inicio del evento, porque el modelo todavía no incluye una fecha de finalización.
+
+El paso del tiempo no modifica automáticamente status. El cambio a finished se solicita mediante el endpoint correspondiente.
 
 ## Rutas
 
-| Método | Ruta | Acceso | Descripción |
-| --- | --- | --- | --- |
-| GET | `/api/health` | Público | Estado del servidor. |
-| GET | `/api/sessions` | Público | Estado del recurso sessions. |
-| POST | `/api/sessions/register` | Público | Registro con rol user. |
-| POST | `/api/sessions/login` | Público | Login y cookie. |
-| GET | `/api/sessions/current` | Autenticados | Datos de la sesión. |
-| POST | `/api/sessions/logout` | Público | Elimina la cookie. |
-| GET | `/api/events` | Público | Lista eventos publicados. |
-| POST | `/api/events` | organizer, admin | Crea un evento. |
-| PATCH | `/api/events/:id` | organizer propietario, admin | Modifica un evento. |
-| PATCH | `/api/events/:id/cancel` | organizer propietario, admin | Cancela un evento. |
-| GET | `/api/users` | admin | Lista usuarios sin contraseña. |
+| Método | Ruta | Acceso |
+| --- | --- | --- |
+| GET | `/api/health` | Público |
+| GET | `/api/sessions` | Público |
+| POST | `/api/sessions/register` | Público |
+| POST | `/api/sessions/login` | Público |
+| GET | `/api/sessions/current` | Autenticados |
+| POST | `/api/sessions/logout` | Público |
+| GET | `/api/events` | Público |
+| GET | `/api/events/:id` | Público |
+| POST | `/api/events` | organizer, admin |
+| PUT | `/api/events/:id` | organizer propietario, admin |
+| PATCH | `/api/events/:id/status` | organizer propietario, admin |
+| GET | `/api/users` | admin |
 
-## Ejemplos de peticiones y respuestas
+Las rutas anteriores PATCH /api/events/:id y PATCH /api/events/:id/cancel se reemplazan por PUT /api/events/:id y PATCH /api/events/:id/status.
+
+## Endpoints de autenticación y usuarios
 
 Enviar cuerpos JSON con Content-Type: application/json.
 
@@ -326,17 +340,7 @@ Respuesta 201:
 }
 ```
 
-Datos inválidos devuelven 400 con el mensaje correspondiente. Ejemplo:
-
-```json
-{"status":"error","message":"Faltan campos obligatorios"}
-```
-
-Email duplicado devuelve 409:
-
-```json
-{"status":"error","message":"El email ya está registrado"}
-```
+Datos inválidos devuelven 400. Email duplicado devuelve 409.
 
 ### POST /api/sessions/login
 
@@ -355,7 +359,7 @@ Respuesta 200 y cookie currentUser:
 {"status":"success","message":"Login correcto"}
 ```
 
-Credenciales incorrectas devuelven 401 con el mismo mensaje para email inexistente y contraseña incorrecta:
+Credenciales incorrectas devuelven 401 con mensaje genérico:
 
 ```json
 {"status":"error","message":"Credenciales inválidas"}
@@ -378,8 +382,6 @@ Respuesta 200:
 }
 ```
 
-Sin sesión válida devuelve 401.
-
 ### POST /api/sessions/logout
 
 Sin body. Respuesta 200:
@@ -388,119 +390,9 @@ Sin body. Respuesta 200:
 {"status":"success","message":"Sesión cerrada"}
 ```
 
-### GET /api/events
-
-Sin body. Consulta MongoDB y devuelve únicamente eventos publicados.
-
-Respuesta 200 cuando no hay eventos publicados:
-
-```json
-{"status":"success","payload":[]}
-```
-
-Si existen, payload contiene objetos con los campos del ejemplo de creación.
-
-### POST /api/events
-
-Requiere cookie de organizer o admin.
-
-Body:
-
-```json
-{
-  "title": "Torneo de voley",
-  "description": "Encuentro deportivo",
-  "date": "2027-02-20T15:00:00-03:00",
-  "location": "Club deportivo",
-  "capacity": 24
-}
-```
-
-Respuesta 201:
-
-```json
-{
-  "status": "success",
-  "payload": {
-    "id": "ID_EVENTO",
-    "title": "Torneo de voley",
-    "description": "Encuentro deportivo",
-    "date": "2027-02-20T18:00:00.000Z",
-    "location": "Club deportivo",
-    "capacity": 24,
-    "organizer": "ID_USUARIO_AUTENTICADO",
-    "status": "published"
-  }
-}
-```
-
-Sin sesión devuelve 401. Con rol user devuelve 403.
-
-### PATCH /api/events/:id
-
-Reemplazar :id por el ID del evento.
-
-Requiere cookie de organizer propietario o admin.
-
-Permite actualizar title, description, date, location y capacity.
-
-Body de ejemplo:
-
-```json
-{
-  "title": "Torneo actualizado"
-}
-```
-
-Respuesta 200 con el evento actualizado:
-
-```json
-{
-  "status": "success",
-  "payload": {
-    "id": "ID_EVENTO",
-    "title": "Torneo actualizado",
-    "description": "Encuentro deportivo",
-    "date": "2027-02-20T18:00:00.000Z",
-    "location": "Club deportivo",
-    "capacity": 24,
-    "organizer": "ID_PROPIETARIO",
-    "status": "published"
-  }
-}
-```
-
-Editar un evento cancelado mantiene su estado cancelled.
-
-### PATCH /api/events/:id/cancel
-
-Sin body. Requiere cookie de organizer propietario o admin.
-
-Respuesta 200:
-
-```json
-{
-  "status": "success",
-  "payload": {
-    "id": "ID_EVENTO",
-    "title": "Torneo actualizado",
-    "description": "Encuentro deportivo",
-    "date": "2027-02-20T18:00:00.000Z",
-    "location": "Club deportivo",
-    "capacity": 24,
-    "organizer": "ID_PROPIETARIO",
-    "status": "cancelled"
-  }
-}
-```
-
-El evento cancelado deja de aparecer en GET /api/events.
-
-Las operaciones por ID devuelven 400 para un ID inválido y 404 cuando el evento no existe, después de superar la autenticación y autorización por rol.
-
 ### GET /api/users
 
-Sin body. Requiere cookie de admin.
+Sin body. Requiere admin.
 
 Respuesta 200:
 
@@ -519,48 +411,271 @@ Respuesta 200:
 }
 ```
 
-La consulta selecciona campos explícitos y el servicio construye la respuesta sin password.
+La consulta selecciona campos explícitos y la respuesta excluye password.
 
-Sin sesión devuelve 401. Con organizer o user devuelve 403.
+## Endpoints de eventos
 
-## Preparación de cuentas para pruebas
+### POST /api/events
 
-1. Registrar cuentas mediante el endpoint público.
-2. Desde un acceso autorizado a MongoDB, asignar organizer a dos cuentas y admin a otra.
-3. Mantener al menos una cuenta con rol user.
-4. Iniciar sesión después de guardar los roles.
-5. Conservar una cookie independiente por cuenta para evitar mezclar las sesiones.
+Requiere organizer o admin.
 
-La modificación manual de roles se utiliza para preparar las pruebas. No existe un endpoint público que permita elegir o cambiar el rol.
+Body:
 
-## Pruebas manuales
+```json
+{
+  "title": "Clinica de voley",
+  "description": "Tecnica de recepcion y defensa",
+  "category": "workshop",
+  "date": "2027-06-20T15:00:00-03:00",
+  "location": "Club deportivo",
+  "capacity": 24,
+  "price": 5000
+}
+```
 
-Mantener el servidor activo en una terminal y ejecutar peticiones desde otra terminal, Thunder Client o Postman.
+Usar siempre una fecha futura al ejecutar el ejemplo.
 
-| Caso | Resultado esperado |
+Respuesta 201:
+
+```json
+{
+  "status": "success",
+  "payload": {
+    "id": "ID_EVENTO",
+    "title": "Clinica de voley",
+    "description": "Tecnica de recepcion y defensa",
+    "category": "workshop",
+    "date": "2027-06-20T18:00:00.000Z",
+    "location": "Club deportivo",
+    "capacity": 24,
+    "price": 5000,
+    "organizer": "ID_ORGANIZADOR",
+    "status": "draft"
+  }
+}
+```
+
+### GET /api/events/:id
+
+Sin body ni cookie.
+
+Respuesta 200 con el mismo formato status/payload del ejemplo de creación y el estado actual del evento.
+
+Un ID mal formado devuelve 400. Un ID válido sin documento asociado devuelve 404:
+
+```json
+{"status":"error","message":"Evento no encontrado"}
+```
+
+### PUT /api/events/:id
+
+Requiere propietario organizer o admin.
+
+Enviar todos los campos editables:
+
+```json
+{
+  "title": "Clinica actualizada",
+  "description": "Tecnica de recepcion, defensa y ataque",
+  "category": "workshop",
+  "date": "2027-06-20T15:00:00-03:00",
+  "location": "Club deportivo",
+  "capacity": 30,
+  "price": 6000
+}
+```
+
+Respuesta 200 con status success y payload del evento actualizado. Conserva organizer y status.
+
+Un evento cancelled o finished devuelve 400:
+
+```json
+{"status":"error","message":"No se puede modificar un evento cancelado o finalizado"}
+```
+
+### PATCH /api/events/:id/status
+
+Requiere propietario organizer o admin.
+
+El body debe contener únicamente status.
+
+Publicar:
+
+```json
+{"status":"published"}
+```
+
+Cancelar:
+
+```json
+{"status":"cancelled"}
+```
+
+Finalizar:
+
+```json
+{"status":"finished"}
+```
+
+Respuesta 200 con status success y payload del evento actualizado.
+
+Un estado o transición no permitidos devuelve 400. Los eventos cancelados no se reabren.
+
+### GET /api/events
+
+Sin body ni cookie.
+
+Devuelve un listado paginado. Sin filtro status, incluye todos los estados. El detalle público también permite consultar eventos de cualquier estado.
+
+Este comportamiento se adopta para esta entrega académica. Los borradores no se consideran privados en el contrato actual.
+
+| Parámetro | Comportamiento |
 | --- | --- |
-| Registro con email nuevo | 201, email normalizado y sin contraseña. |
-| Registro enviando admin u organizer | Usuario creado con rol user. |
-| Registro con campos faltantes | 400. |
-| Registro con email duplicado | 409. |
-| Login correcto | 200 y cookie currentUser. |
-| Login incorrecto o sin credenciales | 401, Credenciales inválidas. |
-| Current con cookie válida | 200. |
-| Current sin cookie o con token inválido | 401. |
-| Logout y luego current | 200 y después 401. |
-| Crear evento sin cookie | 401. |
-| Crear evento con user | 403. |
-| Crear evento con organizer o admin | 201. |
-| Modificar evento propio como organizer | 200. |
-| Modificar evento ajeno como organizer | 403. |
-| Modificar evento ajeno como admin | 200. |
-| Consultar usuarios sin cookie | 401. |
-| Consultar usuarios con organizer | 403. |
-| Consultar usuarios con admin | 200, sin contraseñas. |
-| Cancelar evento propio | 200, estado cancelled. |
-| Consultar publicados después de cancelar | El evento cancelado no aparece. |
+| status | Coincidencia con draft, published, cancelled o finished. |
+| category | Coincidencia exacta después de trim y lowercase. |
+| location | Coincidencia exacta después de trim, sensible a mayúsculas. |
+| dateFrom | Límite inferior inclusivo para date. |
+| dateTo | Límite superior inclusivo para date. |
+| page | Entero positivo. Default 1. |
+| limit | Entero entre 1 y 100. Default 10. |
+| sort | date, price, title o createdAt. Prefijo - para descendente. Default date. |
 
-Ejemplos desde PowerShell sin cookie:
+Se agrega _id como criterio secundario para un orden estable cuando varios documentos comparten el valor de ordenamiento.
+
+Los parámetros desconocidos, repetidos o con tipos inválidos devuelven 400.
+
+dateFrom no puede ser posterior a dateTo. Se recomienda enviar fechas ISO con zona horaria. Una fecha sin hora representa un instante, no todo el día.
+
+Ejemplo:
+
+```text
+GET /api/events?status=published&category=workshop&page=2&limit=5&sort=date
+```
+
+Orden descendente:
+
+```text
+GET /api/events?status=published&sort=-price&page=1&limit=10
+```
+
+Ubicación y rango de fechas:
+
+```text
+GET /api/events?location=Club%20deportivo&dateFrom=2027-01-01T00%3A00%3A00Z&dateTo=2027-12-31T23%3A59%3A59.999Z
+```
+
+Respuesta 200 sin coincidencias:
+
+```json
+{
+  "status": "success",
+  "data": [],
+  "page": 1,
+  "limit": 10,
+  "total": 0,
+  "totalPages": 0
+}
+```
+
+Con coincidencias, data contiene los objetos de eventos.
+
+total representa todas las coincidencias del filtro. totalPages se calcula como ceil(total / limit).
+
+Una página superior a la última devuelve data vacío, conservando page, limit y los totales reales.
+
+## Pruebas automatizadas
+
+Ejecutar:
+
+```bash
+npm test
+```
+
+El script utiliza el ejecutor integrado de Node:
+
+```text
+node --test --test-concurrency=1 tests/events.test.js
+```
+
+No requiere levantar el servidor habitual ni disponer de Atlas.
+
+Las pruebas:
+
+- Crean una instancia temporal de MongoDB con mongodb-memory-server.
+- Definen variables de entorno de prueba antes de importar app.js.
+- Conectan Mongoose directamente a la instancia temporal.
+- No importan server.js ni database.config.js.
+- Registran usuarios y preparan roles en la base temporal.
+- Ejecutan login mediante HTTP y conservan cookies con agentes de Supertest.
+- Limpian los eventos temporales entre pruebas.
+- Desconectan Mongoose y detienen MongoDB al terminar.
+
+La primera ejecución puede requerir Internet para descargar el ejecutable de MongoDB.
+
+### Cobertura
+
+La suite contiene 21 pruebas y verifica:
+
+- Middleware authorize con 401, 403 y acceso permitido.
+- Rutas privadas sin cookie y JWT inválido.
+- Creación rechazada para user.
+- Registro público con rol user y respuestas sin password durante la preparación.
+- Creación de borrador y asignación del propietario.
+- Rechazo de organizer o status en el body.
+- Fecha pasada, capacidad cero, precio negativo y campos obligatorios.
+- Actualización propia, rechazo de modificación ajena y acceso de admin.
+- Cancelación sin eliminación física y bloqueo de cambios.
+- Transiciones de estado y publicación de eventos con fecha pasada.
+- Estado finished como terminal.
+- Filtros combinados y rango de fechas.
+- Segunda página con datos y orden descendente por precio.
+- Parámetros de consulta inválidos.
+- Detalle público, ID inválido y evento inexistente.
+- Ruta administrativa por rol, sin password.
+- Login, current, logout y rechazo posterior.
+
+Resultado verificado durante el desarrollo: 21 aprobadas y 0 fallidas.
+
+## Flujo manual de punta a punta
+
+### Preparación
+
+1. Ejecutar npm run dev.
+2. Registrar una cuenta user, dos cuentas organizer y una cuenta admin.
+3. El registro público crea todas como user.
+4. Desde un acceso autorizado a MongoDB, asignar los roles de prueba.
+5. Iniciar sesión después del cambio de rol.
+6. Usar cookies independientes para cada cuenta.
+
+En Postman o Thunder Client, usar sesiones o almacenes de cookies separados. Al alternar cuentas en un mismo cliente, ejecutar el login correspondiente y comprobar el rol mediante current antes de continuar.
+
+En PowerShell se pueden conservar sesiones independientes con SessionVariable y reutilizarlas con WebSession.
+
+### Secuencia
+
+| Paso | Acción | Resultado esperado |
+| --- | --- | --- |
+| 1 | Crear evento sin cookie | 401. |
+| 2 | Login como user e intentar crear | Login 200, creación 403. |
+| 3 | Login como organizer A y crear evento válido | 201, draft y propietario A. |
+| 4 | Crear con fecha pasada | 400. |
+| 5 | Crear con capacity 0 o price negativo | 400. |
+| 6 | Consultar el evento por ID sin cookie | 200. |
+| 7 | Actualizar datos completos como A mediante PUT | 200. |
+| 8 | Publicar como A mediante PATCH de status | 200, published. |
+| 9 | Listar con filtros, página y orden | 200 con data y metadatos. |
+| 10 | Login como organizer B e intentar modificar evento de A | 403. |
+| 11 | Login como admin y modificar evento de A | 200, propietario A conservado. |
+| 12 | Consultar users como organizer | 403. |
+| 13 | Consultar users como admin | 200, sin contraseñas. |
+| 14 | Cancelar como propietario o admin | 200, cancelled. |
+| 15 | Intentar editar o publicar el cancelado | 400, incluso como admin. |
+| 16 | Filtrar por published | El cancelado no aparece. |
+| 17 | Filtrar por cancelled o consultar su ID | El documento sigue disponible. |
+| 18 | Consultar ID válido inexistente | 404. |
+| 19 | Logout y luego current con la misma sesión | 200 y después 401. |
+
+Ejemplos sin cookie:
 
 ```powershell
 curl.exe -i http://localhost:8080/api/sessions/current
@@ -570,21 +685,19 @@ curl.exe -i -X POST -H "Content-Type: application/json" --data "{}" http://local
 
 Las tres peticiones deben devolver 401.
 
-Token mal formado:
+Listado público:
 
 ```powershell
-curl.exe -i -H "Cookie: currentUser=token-invalido" http://localhost:8080/api/sessions/current
+curl.exe -i "http://localhost:8080/api/events?status=published&category=workshop&page=2&limit=5&sort=date"
 ```
 
-Debe devolver 401.
+## Evidencias anteriores
 
-## Evidencias de entregas anteriores
-
-Las capturas se encuentran en img/. Documentan pruebas realizadas en etapas anteriores.
+Las capturas se encuentran en img/. Corresponden a las entregas indicadas y pueden mostrar contratos anteriores de eventos.
 
 | Evidencia | Imagen |
 | --- | --- |
-| Registro sin contraseña en respuesta | [Ver captura](img/EvidenciaThunderClient.jpg) |
+| Registro sin contraseña | [Ver captura](img/EvidenciaThunderClient.jpg) |
 | Persistencia con bcrypt | [Ver captura](img/EvidenciaMongoDb.jpg) |
 | Login y cookie | [Ver captura](img/EvidenciaLoginCookie.jpg) |
 | Current con sesión | [Ver captura](img/EvidenciaCurrentSesionActiva.jpg) |
@@ -594,32 +707,10 @@ Las capturas se encuentran en img/. Documentan pruebas realizadas en etapas ante
 | Current con Passport | [Ver captura](img/EvidenciaPassportCurrentActivo.jpg) |
 | Logout con Passport | [Ver captura](img/EvidenciaPassportLogout.jpg) |
 | Current sin sesión con Passport | [Ver captura](img/EvidenciaPassportCurrentCerrado.jpg) |
-
-## Evidencias de la preentrega 5
-
-### Creación de eventos con rol user
-
-Usuario autenticado con rol user intentando crear un evento. Respuesta 403.
-
-![Creación rechazada para user](img/EvidenciaRolesUser403.jpg)
-
-### Creación de eventos con rol organizer
-
-Usuario autenticado con rol organizer creando un evento. Respuesta 201.
-
-![Evento creado por organizer](img/EvidenciaRolesOrganizer201.jpg)
-
-### Ruta administrativa con organizer
-
-Consulta de GET /api/users con rol organizer. Respuesta 403.
-
-![Acceso administrativo rechazado](img/EvidenciaRolesOrganizerAdmin403.jpg)
-
-### Ruta administrativa con admin
-
-Consulta de GET /api/users con rol admin. Respuesta 200 y datos sin contraseña.
-
-![Acceso administrativo permitido](img/EvidenciaRolesAdmin200.jpg)
+| Creación rechazada para user, preentrega 5 | [Ver captura](img/EvidenciaRolesUser403.jpg) |
+| Creación con organizer, preentrega 5 | [Ver captura](img/EvidenciaRolesOrganizer201.jpg) |
+| Ruta administrativa rechazada para organizer | [Ver captura](img/EvidenciaRolesOrganizerAdmin403.jpg) |
+| Ruta administrativa permitida para admin | [Ver captura](img/EvidenciaRolesAdmin200.jpg) |
 
 ## Autor
 

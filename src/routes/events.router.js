@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import {
   getEvents,
+  getEvent,
   createEvent,
   updateEvent,
-  cancelEvent,
+  changeEventStatus,
 } from '../controllers/events.controller.js';
 import { authenticate } from '../middlewares/auth.middleware.js';
 import { authorize } from '../middlewares/authorize.middleware.js';
@@ -15,6 +16,8 @@ const authorizeEventManagement = authorize('organizer', 'admin');
 
 router.get('/', getEvents);
 
+router.get('/:id', getEvent);
+
 router.post(
   '/',
   authenticateUser,
@@ -22,7 +25,7 @@ router.post(
   createEvent
 );
 
-router.patch(
+router.put(
   '/:id',
   authenticateUser,
   authorizeEventManagement,
@@ -30,10 +33,10 @@ router.patch(
 );
 
 router.patch(
-  '/:id/cancel',
+  '/:id/status',
   authenticateUser,
   authorizeEventManagement,
-  cancelEvent
+  changeEventStatus
 );
 
 export default router;
